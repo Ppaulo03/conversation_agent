@@ -7,10 +7,39 @@ What changed for an application that embeds the framework. Internal detail lives
 
 ### Added
 
+- **`TenantRoutedLLM`** (`conversation_agent.app.tenant_llm`) is an `LLMProvider` for deployments where each
+  tenant brings its own model and key. It reads the tenant the runtime binds around each model call, builds
+  that tenant's client on first use (cached, one build per tenant) and sends the call there. `invalidate(tenant_id)`
+  drops a client after its key or model changed; `aclose()` closes them all. No tenant bound, or no configuration
+  for it, is refused: it never falls back to another tenant's client.
+- **`LLMNotConfiguredError`** (a subclass of `LLMProviderError`): the tenant has no model, or its key is missing
+  or unreadable. Every failure of `TenantRoutedLLM` leaves as `LLMProviderError` (only the exception type in the
+  message), so the coordinator counts the attempt and closes the turn with the agent's fallback reply; any other
+  exception type would leave the turn open for good.
+- **`SecretBackedLLMFactory` and `TenantLLMSettings`**: build each tenant's client from its settings
+  (provider, model, `secret_ref`, optional fallback) and the tenant's own `SecretProvider` entry.
+- `dispatch_to_event(..., dispatch_tenant_id=...)` separates the tenant the Wyrm core wrote in the dispatch
+  from the tenant of the conversation: a module with one tenant per customer account passes the core's tenant
+  there (still checked, a mismatch raises) and the account as `tenant_id`. Without it the behaviour is unchanged.
+- **`PostgresSecretStore`** (`adapters/postgres/secrets.py`, extra `secrets`, migration `0029_tenant_secrets`): per-tenant
+  secrets (model keys, API keys) encrypted at rest with envelope encryption. Each value has its own AES-256-GCM data
+  key, wrapped by a versioned master key (`KeyRing`, from `SECRETS_KEK_V<n>` or built by the application) that never
+  reaches the database; both layers authenticate `(tenant_id, secret_ref)`, so a row moved to another tenant or name
+  does not decrypt. It is a `SecretProvider` (`get`) and writes (`put`, `delete`, `exists`, `refs`). `rewrap()` moves
+  rows to the current master key after a rotation, `versions_in_use()` says when an old version can be retired, and
+  `delete_tenant()` is crypto-shredding. `SecretUnreadableError` (a `SecretNotFoundError`) covers a version missing
+  from the ring or an altered row.
 - `llm_only: true` on a capability (`CapabilityDefinition.llm_only`, manifest `capabilities[].llm_only`) marks one that
   only makes sense with a model in the loop. The framework does not act on it: an application that also serves
   contacts without a model (menus, commands) reads it to leave those capabilities out there and say why. Default
   false; agents that do not set it keep their digest.
+
+### Fixed
+
+- `RetentionService.erase_contact(force=True)` cancels a turn that is waiting for a model budget to reset
+  (`defer_llm`, `deferred_until` in the future): nothing runs and no lease is held, so it no longer answers
+  `turn_in_progress` for up to a day. Without `force`, and for a turn that is running (or whose deferral
+  already passed), the erasure is still blocked.
 
 ## 0.11.0 - 2026-11-22
 

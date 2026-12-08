@@ -250,6 +250,36 @@ async def test_an_open_turn_blocks_the_erasure(world: World, service: RetentionS
     assert result.status == "blocked" and "turn_in_progress" in result.blockers
 
 
+async def test_a_turn_waiting_for_the_model_budget_is_cancelled_by_a_forced_erasure(
+    world: World, service: RetentionService
+) -> None:
+    await world.inbox.insert_if_absent(event("e-1", "oi", clock=world.clock))
+    await world.coordinator("c", FakeLLM([text_response("Olá!")])).run_once()
+    await world.outbox_worker("sender").run_once()
+    await world.db.pool.execute(
+        "UPDATE turns SET status = 'PROCESSING', completed_at = NULL, "
+        "deferred_until = clock_timestamp() + interval '1 day'"
+    )
+    plain = await service.erase_contact(TENANT, CONTACT, actor="dpo", reason="x")
+    assert (
+        plain.status == "blocked" and "turn_in_progress" in plain.blockers
+    )  # only force cancels it
+    forced = await service.erase_contact(TENANT, CONTACT, actor="dpo", reason="x", force=True)
+    assert forced.status == "erased"
+    assert (
+        await world.db.pool.fetchval("SELECT count(*) FROM turns WHERE tenant_id = $1", TENANT) == 0
+    )
+    # a turn whose deferral already passed is running again: still never forced
+    await world.inbox.insert_if_absent(event("e-2", "oi de novo", clock=world.clock))
+    await world.coordinator("c", FakeLLM([text_response("Olá!")])).run_once()
+    await world.db.pool.execute(
+        "UPDATE turns SET status = 'PROCESSING', completed_at = NULL, "
+        "deferred_until = clock_timestamp() - interval '1 minute'"
+    )
+    result = await service.erase_contact(TENANT, CONTACT, actor="dpo", reason="x", force=True)
+    assert result.status == "blocked" and "turn_in_progress" in result.blockers
+
+
 # --- retention windows ---
 
 

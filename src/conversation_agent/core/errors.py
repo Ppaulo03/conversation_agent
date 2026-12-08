@@ -17,6 +17,14 @@ class LLMProviderError(ConversationAgentError):
         self.retryable = retryable
 
 
+class LLMNotConfiguredError(LLMProviderError):
+    """The tenant has no usable model configuration (none registered, key missing or unreadable).
+
+    A subclass of `LLMProviderError`, so the coordinator treats it like any failed model call (the
+    turn is retried, then closes with the agent's fallback reply); an application that wants to
+    tell the contact to configure a key matches on this type."""
+
+
 class LLMBudgetDeferredError(ConversationAgentError):
     """A call was not sent because the tenant's `defer_llm` budget is exhausted."""
 
@@ -62,6 +70,12 @@ class ConnectionNotFoundError(ConversationAgentError):
 
 class SecretNotFoundError(ConversationAgentError):
     """The secret reference could not be resolved (message never contains secret material)."""
+
+
+class SecretUnreadableError(SecretNotFoundError):
+    """The secret exists but cannot be decrypted (key not in the ring, row altered or moved).
+
+    Callers treat it as absent; the message never says which."""
 
 
 class FencingError(ConversationAgentError):
