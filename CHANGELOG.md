@@ -3,6 +3,15 @@
 What changed for an application that embeds the framework. Internal detail lives in
 `docs/05_REVIEW_LOG.md` and `docs/03_DECISIONS.md`; each entry names its finding or ADR.
 
+## Unreleased
+
+### Fixed
+
+- `RetentionService.erase_contact(force=True)` cancels a turn that is waiting for a model budget to reset
+  (`defer_llm`, `deferred_until` in the future): nothing runs and no lease is held, so it no longer answers
+  `turn_in_progress` for up to a day. Without `force`, and for a turn that is running (or whose deferral
+  already passed), the erasure is still blocked.
+
 ## 0.11.0 - 2026-11-22
 
 ### Fixed
