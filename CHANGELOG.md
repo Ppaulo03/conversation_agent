@@ -18,6 +18,9 @@ What changed for an application that embeds the framework. Internal detail lives
   exception type would leave the turn open for good.
 - **`SecretBackedLLMFactory` and `TenantLLMSettings`**: build each tenant's client from its settings
   (provider, model, `secret_ref`, optional fallback) and the tenant's own `SecretProvider` entry.
+- `dispatch_to_event(..., dispatch_tenant_id=...)` separates the tenant the Wyrm core wrote in the dispatch
+  from the tenant of the conversation: a module with one tenant per customer account passes the core's tenant
+  there (still checked, a mismatch raises) and the account as `tenant_id`. Without it the behaviour is unchanged.
 
 ## 0.11.0 - 2026-11-22
 
