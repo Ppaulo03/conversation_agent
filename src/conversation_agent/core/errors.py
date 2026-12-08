@@ -72,6 +72,12 @@ class SecretNotFoundError(ConversationAgentError):
     """The secret reference could not be resolved (message never contains secret material)."""
 
 
+class SecretUnreadableError(SecretNotFoundError):
+    """The secret exists but cannot be decrypted (key not in the ring, row altered or moved).
+
+    Callers treat it as absent; the message never says which."""
+
+
 class FencingError(ConversationAgentError):
     """The conversation lease/epoch is no longer ours: no conversational mutation may commit
     (INV-009)."""
