@@ -3,6 +3,22 @@
 What changed for an application that embeds the framework. Internal detail lives in
 `docs/05_REVIEW_LOG.md` and `docs/03_DECISIONS.md`; each entry names its finding or ADR.
 
+## Unreleased
+
+### Added
+
+- **`TenantRoutedLLM`** (`conversation_agent.app.tenant_llm`) is an `LLMProvider` for deployments where each
+  tenant brings its own model and key. It reads the tenant the runtime binds around each model call, builds
+  that tenant's client on first use (cached, one build per tenant) and sends the call there. `invalidate(tenant_id)`
+  drops a client after its key or model changed; `aclose()` closes them all. No tenant bound, or no configuration
+  for it, is refused: it never falls back to another tenant's client.
+- **`LLMNotConfiguredError`** (a subclass of `LLMProviderError`): the tenant has no model, or its key is missing
+  or unreadable. Every failure of `TenantRoutedLLM` leaves as `LLMProviderError` (only the exception type in the
+  message), so the coordinator counts the attempt and closes the turn with the agent's fallback reply; any other
+  exception type would leave the turn open for good.
+- **`SecretBackedLLMFactory` and `TenantLLMSettings`**: build each tenant's client from its settings
+  (provider, model, `secret_ref`, optional fallback) and the tenant's own `SecretProvider` entry.
+
 ## 0.11.0 - 2026-11-22
 
 ### Fixed
