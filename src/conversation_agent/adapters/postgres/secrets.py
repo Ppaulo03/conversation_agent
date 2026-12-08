@@ -62,7 +62,8 @@ class KeyRing:
     def from_env(
         cls, environ: Mapping[str, str] | None = None, prefix: str = "SECRETS_KEK"
     ) -> KeyRing:
-        """`<prefix>_V<n>`: base64 key of a version; `<prefix>_CURRENT`: the version (default highest)."""
+        """Keys from `<prefix>_V<n>` (base64, one per version); `<prefix>_CURRENT` picks the current
+        version (default: the highest)."""
         env = environ if environ is not None else os.environ
         marker = f"{prefix}_V"
         keys = {
