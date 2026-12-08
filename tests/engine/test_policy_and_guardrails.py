@@ -207,6 +207,21 @@ def test_separate_turn_from_is_checked_and_leaves_the_digest_alone_when_unset() 
         compile_agent(base.model_copy(update={"capabilities": caps}))
 
 
+def test_llm_only_marks_a_capability_and_leaves_the_digest_alone_when_unset() -> None:
+    base = build_agent()
+    assert not any(c.llm_only for c in base.capabilities)
+    marked = tuple(
+        c.model_copy(update={"llm_only": True}) if c.name == "scheduling.create" else c
+        for c in base.capabilities
+    )
+    changed = base.model_copy(update={"capabilities": marked})
+    assert compile_agent(changed).digest != compile_agent(base).digest
+    assert compile_agent(base.model_copy(update={"capabilities": base.capabilities})).digest == (
+        compile_agent(base).digest
+    )
+    assert [c.name for c in changed.capabilities if c.llm_only] == ["scheduling.create"]
+
+
 # --- guardrails ---
 
 

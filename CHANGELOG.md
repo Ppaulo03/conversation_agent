@@ -3,6 +3,15 @@
 What changed for an application that embeds the framework. Internal detail lives in
 `docs/05_REVIEW_LOG.md` and `docs/03_DECISIONS.md`; each entry names its finding or ADR.
 
+## Unreleased
+
+### Added
+
+- `llm_only: true` on a capability (`CapabilityDefinition.llm_only`, manifest `capabilities[].llm_only`) marks one that
+  only makes sense with a model in the loop. The framework does not act on it: an application that also serves
+  contacts without a model (menus, commands) reads it to leave those capabilities out there and say why. Default
+  false; agents that do not set it keep their digest.
+
 ## 0.11.0 - 2026-11-22
 
 ### Fixed
