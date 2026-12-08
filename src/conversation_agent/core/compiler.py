@@ -230,6 +230,8 @@ def _capability_document(c: CapabilityDefinition) -> dict[str, Any]:
         document["separate_turn_from"] = list(c.separate_turn_from)
     if c.confirmation_review is not None:  # same
         document["confirmation_review"] = [c.confirmation_review, c.confirmation_review_field]
+    if c.llm_only:  # same
+        document["llm_only"] = True
     return document
 
 
