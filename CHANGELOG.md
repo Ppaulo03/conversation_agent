@@ -3,6 +3,14 @@
 What changed for an application that embeds the framework. Internal detail lives in
 `docs/05_REVIEW_LOG.md` and `docs/03_DECISIONS.md`; each entry names its finding or ADR.
 
+## Unreleased
+
+### Added
+
+- `dispatch_to_event(..., dispatch_tenant_id=...)` separates the tenant the Wyrm core wrote in the dispatch
+  from the tenant of the conversation: a module with one tenant per customer account passes the core's tenant
+  there (still checked, a mismatch raises) and the account as `tenant_id`. Without it the behaviour is unchanged.
+
 ## 0.11.0 - 2026-11-22
 
 ### Fixed
