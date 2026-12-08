@@ -51,6 +51,7 @@ class CapabilityManifest(_Strict):
     separate_turn_from: list[str] = []
     confirmation_review: str | None = None
     confirmation_review_field: str = "warnings"
+    llm_only: bool = False
 
 
 class ToolManifest(_Strict):
@@ -146,6 +147,7 @@ def build_definition(manifest: AgentManifest) -> AgentDefinition:
             separate_turn_from=tuple(c.separate_turn_from),
             confirmation_review=c.confirmation_review,
             confirmation_review_field=c.confirmation_review_field,
+            llm_only=c.llm_only,
         )
         for c in manifest.capabilities
     )

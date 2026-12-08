@@ -47,6 +47,10 @@ class CapabilityDefinition(BaseModel):
     # input fields must all exist in this capability's input.
     confirmation_review: str | None = None
     confirmation_review_field: str = "warnings"
+    # The capability only makes sense when a model is in the loop (it needs free text understood or
+    # composed). The framework does not act on it: an application that can also serve a contact
+    # WITHOUT a model (menus, commands) reads it to leave these out there and to say why.
+    llm_only: bool = False
 
     @field_validator("name")
     @classmethod

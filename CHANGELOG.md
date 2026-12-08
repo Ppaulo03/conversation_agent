@@ -29,6 +29,10 @@ What changed for an application that embeds the framework. Internal detail lives
   rows to the current master key after a rotation, `versions_in_use()` says when an old version can be retired, and
   `delete_tenant()` is crypto-shredding. `SecretUnreadableError` (a `SecretNotFoundError`) covers a version missing
   from the ring or an altered row.
+- `llm_only: true` on a capability (`CapabilityDefinition.llm_only`, manifest `capabilities[].llm_only`) marks one that
+  only makes sense with a model in the loop. The framework does not act on it: an application that also serves
+  contacts without a model (menus, commands) reads it to leave those capabilities out there and say why. Default
+  false; agents that do not set it keep their digest.
 
 ### Fixed
 
