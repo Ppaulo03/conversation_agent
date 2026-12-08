@@ -5,6 +5,23 @@ What changed for an application that embeds the framework. Internal detail lives
 
 ## Unreleased
 
+### Added
+
+- **`TenantRoutedLLM`** (`conversation_agent.app.tenant_llm`) is an `LLMProvider` for deployments where each
+  tenant brings its own model and key. It reads the tenant the runtime binds around each model call, builds
+  that tenant's client on first use (cached, one build per tenant) and sends the call there. `invalidate(tenant_id)`
+  drops a client after its key or model changed; `aclose()` closes them all. No tenant bound, or no configuration
+  for it, is refused: it never falls back to another tenant's client.
+- **`LLMNotConfiguredError`** (a subclass of `LLMProviderError`): the tenant has no model, or its key is missing
+  or unreadable. Every failure of `TenantRoutedLLM` leaves as `LLMProviderError` (only the exception type in the
+  message), so the coordinator counts the attempt and closes the turn with the agent's fallback reply; any other
+  exception type would leave the turn open for good.
+- **`SecretBackedLLMFactory` and `TenantLLMSettings`**: build each tenant's client from its settings
+  (provider, model, `secret_ref`, optional fallback) and the tenant's own `SecretProvider` entry.
+- `dispatch_to_event(..., dispatch_tenant_id=...)` separates the tenant the Wyrm core wrote in the dispatch
+  from the tenant of the conversation: a module with one tenant per customer account passes the core's tenant
+  there (still checked, a mismatch raises) and the account as `tenant_id`. Without it the behaviour is unchanged.
+
 ### Fixed
 
 - `RetentionService.erase_contact(force=True)` cancels a turn that is waiting for a model budget to reset
