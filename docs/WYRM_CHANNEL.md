@@ -4,7 +4,7 @@
 for this framework. It has two parts and does not import `wyrm-sdk` (nor pika): the real
 `WyrmPublisher` satisfies the `WyrmPublish` protocol structurally.
 
-- `dispatch_to_event(dispatch, tenant_id=..., clock=...)` maps a dispatch dict to an `InboundEvent`
+- `dispatch_to_event(dispatch, tenant_id=..., clock=..., dispatch_tenant_id=None)` maps a dispatch dict to an `InboundEvent`
   (or `None`: nothing to hand to the runtime). Call it from the module worker that receives the
   dispatch, then `await runtime.receive(event)`.
 - `WyrmSender(publisher)` is the `MessageSender`; `WyrmSender.delivery_policy()` is the
@@ -14,6 +14,10 @@ for this framework. It has two parts and does not import `wyrm-sdk` (nor pika): 
 
 - The dispatch is already authenticated by the Wyrm SDK and `tenant_id` comes from your
   configuration; a dispatch for another tenant raises. Identity comes only from `context`.
+- One tenant per customer account: the core writes ITS tenant in every dispatch, so pass it as
+  `dispatch_tenant_id` (checked against the dispatch) and the account as `tenant_id` (the event's
+  tenant). The reply still leaves under the core's tenant, because `WyrmSender` never reads the
+  event's tenant: the publisher you give it carries the core's.
 - `event_id` is `<provider_id>:<chat_id>:<payload.message_id>`, so a redelivery dedupes (INV-020).
   `dispatch_id` is per dispatch and changes on a redelivery, so it is never used: a dispatch without
   a `message_id` is not mapped. `conversation_id` is `wyrm:<provider_id>:<chat_id>` (no tenant in it;
