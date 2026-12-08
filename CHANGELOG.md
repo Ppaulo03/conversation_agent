@@ -3,6 +3,19 @@
 What changed for an application that embeds the framework. Internal detail lives in
 `docs/05_REVIEW_LOG.md` and `docs/03_DECISIONS.md`; each entry names its finding or ADR.
 
+## Unreleased
+
+### Added
+
+- **`PostgresSecretStore`** (`adapters/postgres/secrets.py`, extra `secrets`, migration `0029_tenant_secrets`): per-tenant
+  secrets (model keys, API keys) encrypted at rest with envelope encryption. Each value has its own AES-256-GCM data
+  key, wrapped by a versioned master key (`KeyRing`, from `SECRETS_KEK_V<n>` or built by the application) that never
+  reaches the database; both layers authenticate `(tenant_id, secret_ref)`, so a row moved to another tenant or name
+  does not decrypt. It is a `SecretProvider` (`get`) and writes (`put`, `delete`, `exists`, `refs`). `rewrap()` moves
+  rows to the current master key after a rotation, `versions_in_use()` says when an old version can be retired, and
+  `delete_tenant()` is crypto-shredding. `SecretUnreadableError` (a `SecretNotFoundError`) covers a version missing
+  from the ring or an altered row.
+
 ## 0.11.0 - 2026-11-22
 
 ### Fixed
