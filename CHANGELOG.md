@@ -5,6 +5,8 @@ What changed for an application that embeds the framework. Internal detail lives
 
 ## Unreleased
 
+## 0.12.0 - 2026-12-08
+
 ### Added
 
 - **`TenantRoutedLLM`** (`conversation_agent.app.tenant_llm`) is an `LLMProvider` for deployments where each
