@@ -29,6 +29,12 @@ Returns None (nothing to hand to the runtime) for a GROUP chat (or a missing `ch
 dispatch with no text (media only: attachments are ignored for now), with no `message_id` (no stable
 event identity) and for one that does not carry the expected shape (a non-string field counts as
 missing). A dispatch addressed to another tenant is a wiring bug and raises ValueError.
+
+`tenant_id` is the tenant the conversation belongs to in THIS system (the event's tenant). By
+default it is also the tenant the Wyrm core wrote in the dispatch. A module that keeps one tenant
+per customer account passes the core's own tenant as `dispatch_tenant_id` (checked against the
+dispatch) and the account as `tenant_id`; the reply still leaves under the core's tenant, because
+the publisher of `WyrmSender` carries it (the sender never reads the event's tenant).
 """
 
 from __future__ import annotations
@@ -69,13 +75,17 @@ def parse_timestamp(value: object, *, require_zone: bool = False) -> datetime | 
 
 
 def dispatch_to_event(
-    dispatch: Mapping[str, Any], *, tenant_id: str, clock: Clock
+    dispatch: Mapping[str, Any],
+    *,
+    tenant_id: str,
+    clock: Clock,
+    dispatch_tenant_id: str | None = None,
 ) -> InboundEvent | None:
     context = dispatch.get("context")
     payload = dispatch.get("payload")
     if not isinstance(context, Mapping) or not isinstance(payload, Mapping):
         return None
-    if context.get("tenant_id") != tenant_id:
+    if context.get("tenant_id") != (dispatch_tenant_id or tenant_id):
         raise ValueError("dispatch is addressed to another tenant")
     if context.get("channel_type") != "PRIVATE":
         return None  # groups need mention/allow-list rules we do not have (docs/FUTURE_GROUPS.md)

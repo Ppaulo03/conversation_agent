@@ -220,14 +220,18 @@ class RetentionService:
     async def _blockers(
         conn: Any, tenant_id: str, conversations: list[str], force: bool
     ) -> list[str]:
-        """What still moves. Open turns, live leases and unfinished external effects are never
-        forced; undelivered messages and pending confirmations are, by cancelling them."""
+        """What still moves. Running turns, live leases and unfinished external effects are never
+        forced; undelivered messages, pending confirmations and turns waiting for a model budget to
+        reset (`deferred_until` in the future: nothing runs, no lease is held) are, by cancelling
+        them."""
         blockers: list[str] = []
         by_conv = "tenant_id = $1 AND conversation_id = ANY($2)"
+        waiting = "AND NOT ($3 AND COALESCE(deferred_until > clock_timestamp(), false))"
         if await conn.fetchval(
-            f"SELECT count(*) FROM turns WHERE {by_conv} AND status = 'PROCESSING'",
+            f"SELECT count(*) FROM turns WHERE {by_conv} AND status = 'PROCESSING' {waiting}",
             tenant_id,
             conversations,
+            force,
         ):
             blockers.append("turn_in_progress")
         if await conn.fetchval(

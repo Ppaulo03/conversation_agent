@@ -164,6 +164,23 @@ def test_a_dispatch_for_another_tenant_is_refused() -> None:
         map_it(dispatch(context__tenant_id="tenant-2"))
 
 
+def test_an_account_tenant_can_differ_from_the_tenant_the_core_wrote() -> None:
+    event = dispatch_to_event(
+        dispatch(), tenant_id="account-9", dispatch_tenant_id=TENANT, clock=FixedClock(NOW)
+    )
+    assert (
+        event is not None and event.tenant_id == "account-9"
+    )  # the conversation belongs to the account
+    assert event.conversation_id == "wyrm:telegram-main:chat-42"  # the address is unchanged
+    with pytest.raises(ValueError, match="another tenant"):  # the core's tenant is still checked
+        dispatch_to_event(
+            dispatch(context__tenant_id="account-9"),
+            tenant_id="account-9",
+            dispatch_tenant_id=TENANT,
+            clock=FixedClock(NOW),
+        )
+
+
 # ---------------------------------------------------------------------------------------- sender
 
 
