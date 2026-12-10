@@ -5,6 +5,10 @@ What changed for an application that embeds the framework. Internal detail lives
 
 ## Unreleased
 
+### Fixed
+
+- `no_model_reply` (0.13.0) is now accepted in the manifest and is part of the agent digest only when set.
+
 ### Added
 
 - **A turn with no model no longer fails.** When the model call raises `LLMNotConfiguredError` (the tenant has no

@@ -81,3 +81,13 @@ async def test_without_a_no_model_reply_the_fallback_reply_is_used(api: ApiHandl
     chat = Chat(api, no_model_reply=None)
     out = await chat.say("me conta uma piada")
     assert out.reply == build_agent(flows=True).fallback_reply
+
+
+def test_the_manifest_carries_no_model_reply_and_only_agents_that_set_it_change_digest() -> None:
+    from conversation_agent.core.compiler import agent_digest, agent_document
+    from conversation_agent.core.definitions.manifest import AgentManifest
+
+    assert "no_model_reply" in AgentManifest.model_fields
+    base = build_agent(flows=True)
+    assert "no_model_reply" not in agent_document(base)
+    assert agent_digest(base) != agent_digest(base.model_copy(update={"no_model_reply": NO_MODEL}))
