@@ -11,6 +11,12 @@ What changed for an application that embeds the framework. Internal detail lives
   progress or a confirmation waiting for its yes/no. A host that serves a turn with no model (ADR-034) uses it to tell an
   answer from a new request, instead of reading the framework's tables. Read-only; stable API.
 
+## 0.13.1 - 2026-12-10
+
+### Fixed
+
+- `no_model_reply` (0.13.0) is now accepted in the manifest and is part of the agent digest only when set.
+
 ## 0.13.0 - 2026-12-10
 
 ### Added

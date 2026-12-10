@@ -86,6 +86,7 @@ class AgentManifest(_Strict):
     human_request: HumanRequest | None = None
     max_history_messages: int = 40
     fallback_reply: str = "Sorry, I could not complete that request."
+    no_model_reply: str | None = None
     max_tokens_per_turn: int | None = None
     max_output_tokens: int | None = None
     max_flow_depth: int = 3
@@ -181,6 +182,7 @@ def build_definition(manifest: AgentManifest) -> AgentDefinition:
         flows=manifest.flows,
         max_history_messages=manifest.max_history_messages,
         fallback_reply=manifest.fallback_reply,
+        no_model_reply=manifest.no_model_reply,
         max_tokens_per_turn=manifest.max_tokens_per_turn,
         max_output_tokens=manifest.max_output_tokens,
         max_flow_depth=manifest.max_flow_depth,
