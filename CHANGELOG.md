@@ -5,6 +5,12 @@ What changed for an application that embeds the framework. Internal detail lives
 
 ## Unreleased
 
+## 0.13.1 - 2026-12-10
+
+### Fixed
+
+- `no_model_reply` (0.13.0) is now accepted in the manifest and is part of the agent digest only when set.
+
 ## 0.13.0 - 2026-12-10
 
 ### Added
