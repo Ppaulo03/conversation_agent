@@ -13,7 +13,11 @@ from typing import Any, Literal
 from conversation_agent.core.canonical import stable_hash
 from conversation_agent.core.compiler import CompiledAgent
 from conversation_agent.core.definitions.agent import AgentDefinition
-from conversation_agent.core.errors import LLMBudgetDeferredError, TurnCancelledError
+from conversation_agent.core.errors import (
+    LLMBudgetDeferredError,
+    LLMNotConfiguredError,
+    TurnCancelledError,
+)
 from conversation_agent.core.models.actions import PendingAction
 from conversation_agent.core.models.conversation import (
     ConversationIdentity,
@@ -405,7 +409,23 @@ class TurnEngine:
 
         for _ in range(self._max_steps):
             self.boundary(guard, policy_state)  # safe boundary: no new step if stale/cancelled
-            response = await self.llm_step(cursor, turn_id, system, working, tools=model_tools)
+            try:
+                response = await self.llm_step(cursor, turn_id, system, working, tools=model_tools)
+            except LLMNotConfiguredError:
+                # The tenant has no model: say so once, never retry or fall back (the turn is
+                # not broken, it is simply not one that rules or a flow can answer).
+                return await self._finish(
+                    cursor,
+                    turn_id,
+                    state,
+                    user_text,
+                    self._agent.no_model_reply or self._agent.fallback_reply,
+                    proposals,
+                    tuple(proposed),
+                    llm_calls,
+                    None,
+                    None,
+                )
             llm_calls += 1
             tokens_used += response.usage.input_tokens + response.usage.output_tokens
             if (
@@ -916,15 +936,18 @@ class _EngineFlowIO:
     ) -> dict[str, Any]:
         cursor, _, turn_id = self._args
         self._engine.boundary(self._rest[2], self._rest[3])
-        response = await self._engine.llm_step(
-            cursor,
-            turn_id,
-            system,
-            [LLMMessage.text("user", message)],
-            tools=(),
-            structured=schema,
-            purpose="flow_understanding",
-        )
+        try:
+            response = await self._engine.llm_step(
+                cursor,
+                turn_id,
+                system,
+                [LLMMessage.text("user", message)],
+                tools=(),
+                structured=schema,
+                purpose="flow_understanding",
+            )
+        except LLMNotConfiguredError:
+            return {}  # no model: the rules already had their say, so the flow asks again
         return response.structured or {}
 
     async def digress(self, note: str, text: str, capabilities: tuple[str, ...]) -> str:
