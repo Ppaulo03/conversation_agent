@@ -5,6 +5,8 @@ What changed for an application that embeds the framework. Internal detail lives
 
 ## Unreleased
 
+## 0.13.0 - 2026-12-10
+
 ### Added
 
 - **A turn with no model no longer fails.** When the model call raises `LLMNotConfiguredError` (the tenant has no
