@@ -5,6 +5,14 @@ What changed for an application that embeds the framework. Internal detail lives
 
 ## Unreleased
 
+### Added
+
+- **A turn with no model no longer fails.** When the model call raises `LLMNotConfiguredError` (the tenant has no
+  model or key), flows keep working by rules (the extractor degrades to "nothing understood", so the flow asks
+  again), a confirmation the rules cannot read is re-asked instead of consulting the model, and any other turn ends
+  at once with the new `AgentDefinition.no_model_reply` (default: `fallback_reply`), with no retries. A host can
+  therefore hand a tenant without a model the messages a flow or a pending confirmation may resolve (ADR-034).
+
 ## 0.12.0 - 2026-12-08
 
 ### Added

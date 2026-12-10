@@ -104,6 +104,10 @@ class AgentDefinition(BaseModel):
     allowed_capabilities: frozenset[str]
     max_history_messages: int = 40
     fallback_reply: str = "Sorry, I could not complete that request."
+    # Said when a turn needs the model and the tenant has none (`LLMNotConfiguredError`): no
+    # retries, no `fallback_reply`. Flows, and confirmations the rules can read, never needed one
+    # and keep working. None: `fallback_reply`.
+    no_model_reply: str | None = None
     # Said when a newer message interrupts a turn AFTER something irreversible already happened:
     # the real operation is reported as done, never silently dropped (DESIGN 20.2).
     cancelled_after_effect_reply: str = (

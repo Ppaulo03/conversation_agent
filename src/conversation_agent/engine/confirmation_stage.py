@@ -28,7 +28,11 @@ from conversation_agent.core.canonical import stable_hash
 from conversation_agent.core.compiler import CompiledAgent
 from conversation_agent.core.definitions.agent import AgentDefinition
 from conversation_agent.core.display import render_executed
-from conversation_agent.core.errors import ConfirmationConflictError, LLMBudgetDeferredError
+from conversation_agent.core.errors import (
+    ConfirmationConflictError,
+    LLMBudgetDeferredError,
+    LLMNotConfiguredError,
+)
 from conversation_agent.core.models.actions import (
     ActionConfirmation,
     ConfirmationDecision,
@@ -182,6 +186,8 @@ class ConfirmationStage:
         if decision is None:
             try:
                 decision, confidence = await self._classify(cursor, inp)
+            except LLMNotConfiguredError:
+                decision, confidence = "unclear", None  # no model: only the rules can confirm
             except LLMBudgetDeferredError:
                 # Do not retain a potentially confirming answer across the budget reset. The
                 # action stays pending, but this reply is consumed by a fresh prompt now.

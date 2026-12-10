@@ -375,6 +375,16 @@ Decision:
 Alternatives: one agent per kind of contact (duplicates the whole manifest and splits history); dropping the capability inside the tool (the model still knows it exists); making the model ask the tool whether it applies (a wasted call, and it still leaks); fail-closed on a broken port (a side service outage would hide capabilities from everyone).
 Consequences: availability is a per-turn read, so a slow port slows every turn: keep it cached in the adapter. A contact may see a capability appear or disappear between turns. The selection provider (Jev) only ranks what is left in the catalog.
 
+## ADR-034 — A tenant with no model still gets flows and rule-read confirmations
+Status: Accepted
+Context: with a model per tenant (`TenantRoutedLLM`) a tenant may have none, or one whose key stopped working. Flows (DESIGN §22-23) and the confirmation rules (`interpret_by_rules`) never needed a model, but the engine called one as an optional second pass (flow extractor, confirmation fallback) and treated its absence as a failed turn: retries, then the generic fallback. A host could not offer a deterministic form (collect, propose, confirm by rules, execute) to such a tenant.
+Decision:
+1. `LLMNotConfiguredError` is handled where the model is optional: the flow extractor returns "nothing understood" (the rules already ran, so the flow asks again), the confirmation fallback returns `unclear` (the action is re-asked, never confirmed), and the first agent-loop call ends the turn with `AgentDefinition.no_model_reply` (None: `fallback_reply`) and no retry.
+2. Nothing else changes: the same proposal, the same confirmation proof (INV-022/026), the same policy gate and journal. Only an unconfigured model is special-cased; a provider error (401, 5xx, budget) keeps today's behaviour.
+3. The host decides which messages reach a tenant without a model; the framework guarantees only that, if they do, a flow or a pending confirmation is served by rules.
+Alternatives: a per-event "no model" flag (new persisted field and migration for something the model port already says); a framework-level form engine separate from flows (duplicates §22-23).
+Consequences: a flow that depends on the model to understand a message (`question_check: model`, digressions) simply asks again without one. The first turn of a message that only a model can answer still costs one failed call (cheap: no network, the tenant has no client).
+
 ---
 
 ## Questões em aberto (não são decisões)
