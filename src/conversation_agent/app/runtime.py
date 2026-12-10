@@ -29,6 +29,7 @@ from conversation_agent.adapters.postgres.db import PostgresDatabase
 from conversation_agent.adapters.postgres.inbox import PostgresInboxStore
 from conversation_agent.adapters.postgres.lease import PostgresLeaseStore
 from conversation_agent.adapters.postgres.ledger import PostgresToolInvocationStore
+from conversation_agent.adapters.postgres.open_work import PostgresOpenWork
 from conversation_agent.adapters.postgres.outbox import PostgresOutboxStore
 from conversation_agent.adapters.postgres.scheduler import PostgresScheduler
 from conversation_agent.adapters.postgres.uow import PostgresTurnJournal, PostgresUnitOfWorkFactory
@@ -79,8 +80,10 @@ class Runtime:
         owner: str,
         outbox_reconciler: OutboxReconciler,
         scope: str | None = None,
+        open_work: PostgresOpenWork | None = None,
     ) -> None:
         self.scope = scope
+        self._open_work = open_work
         self.outbox_reconciler = outbox_reconciler
         self.coordinator = coordinator
         self.outbox_worker = outbox_worker
@@ -268,6 +271,7 @@ class Runtime:
             inbox=inbox,
             owner=owner,
             scope=scope,
+            open_work=PostgresOpenWork(db),
             outbox_reconciler=OutboxReconciler(
                 outbox,
                 lookup,
@@ -296,6 +300,15 @@ class Runtime:
         if event.scope is None and self.scope is not None:
             event = event.model_copy(update={"scope": self.scope})
         return await self.inbox.insert_if_absent(event)
+
+    async def has_open_work(self, tenant_id: str, conversation_id: str) -> bool:
+        """True when the conversation has a flow in progress or a confirmation waiting for its
+        yes/no: the next message from the contact is then an ANSWER only the runtime can read. A
+        host that serves a turn with no model (ADR-034) uses it to tell an answer from a new
+        request. Read-only; raises if the database does, so the host picks its own fallback."""
+        if self._open_work is None:
+            raise RuntimeError("this Runtime was not built with Runtime.build: no open-work lookup")
+        return await self._open_work.exists(tenant_id, conversation_id)
 
     async def tick(self) -> int:
         """One round: turns, then deliveries, then timers and reconciliation. A stage that fails

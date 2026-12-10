@@ -12,6 +12,7 @@ from conftest import ApiHandle
 from conversation_agent.adapters.clock import FixedClock
 from conversation_agent.adapters.llm.fake import FakeLLM, text_response
 from conversation_agent.adapters.postgres.db import PostgresDatabase
+from conversation_agent.adapters.postgres.open_work import PostgresOpenWork
 from conversation_agent.core.models.conversation import ConversationState
 from postgres.test_protected_actions import (
     answer,
@@ -118,3 +119,16 @@ async def test_human_owned_conversation_never_runs_flow_router_or_llm(  # INV-01
     assert llm.calls == 0 and api.requests == []  # no Router, no LLM, no tool
     assert await world.count("outbox_messages") == 0
     assert (await stored_flows(world)).flows == ()  # context kept, flow NOT started
+
+
+async def test_open_work_is_a_flow_in_progress_or_a_confirmation_waiting(
+    world: World, api: ApiHandle
+) -> None:
+    open_work = PostgresOpenWork(world.db)
+    assert not await open_work.exists(KEY.tenant_id, KEY.conversation_id)  # nothing yet
+    await propose_via_flow(world, api)
+    assert await open_work.exists(KEY.tenant_id, KEY.conversation_id)  # flow + confirmation
+    assert not await open_work.exists(KEY.tenant_id, "another-conversation")
+    assert not await open_work.exists("another-tenant", KEY.conversation_id)
+    await answer(world, api, "não", FakeLLM([]), flows=True)  # rejected: both close
+    assert not await open_work.exists(KEY.tenant_id, KEY.conversation_id)
