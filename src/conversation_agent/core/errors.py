@@ -23,7 +23,8 @@ class LLMNotConfiguredError(LLMProviderError):
     A subclass of `LLMProviderError`. Where the engine can do without the model (a flow's extractor,
     the confirmation fallback, the agent loop) it handles this type itself: flows and rule-read
     confirmations go on, any other turn closes with `AgentDefinition.no_model_reply` (ADR-034). A
-    call made anywhere else is treated like any failed model call (retried, then the fallback reply)."""
+    call made anywhere else is treated like any failed model call (retried, then the fallback
+    reply)."""
 
 
 class LLMBudgetDeferredError(ConversationAgentError):
