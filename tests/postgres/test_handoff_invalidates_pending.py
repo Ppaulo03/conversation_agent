@@ -223,3 +223,14 @@ async def test_without_the_option_nothing_is_added_to_the_trail(
 ) -> None:
     await handoff_with(db, api)
     assert await audit_rows(db) == []
+
+
+async def test_the_runtime_says_whether_a_conversation_has_open_work(
+    db: PostgresDatabase, api: ApiHandle
+) -> None:
+    runtime, channel, _ = await propose(db, api, proposing_llm())
+    assert await runtime.has_open_work("tenant-1", "conv-h")  # a confirmation is waiting
+    assert not await runtime.has_open_work("tenant-1", "conv-nobody")
+    await runtime.receive(channel.inbound("quero falar com um atendente"))
+    await runtime.drain()
+    assert not await runtime.has_open_work("tenant-1", "conv-h")  # the handoff ended it

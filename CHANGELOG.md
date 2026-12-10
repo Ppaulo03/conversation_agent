@@ -5,6 +5,12 @@ What changed for an application that embeds the framework. Internal detail lives
 
 ## Unreleased
 
+### Added
+
+- **`Runtime.has_open_work(tenant_id, conversation_id)`** (conversation_agent#42): true when the conversation has a flow in
+  progress or a confirmation waiting for its yes/no. A host that serves a turn with no model (ADR-034) uses it to tell an
+  answer from a new request, instead of reading the framework's tables. Read-only; stable API.
+
 ## 0.13.0 - 2026-12-10
 
 ### Added
