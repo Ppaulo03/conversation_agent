@@ -5,6 +5,8 @@ What changed for an application that embeds the framework. Internal detail lives
 
 ## Unreleased
 
+## 0.14.0 - 2026-12-10
+
 ### Added
 
 - **`Runtime.has_open_work(tenant_id, conversation_id)`** (conversation_agent#42): true when the conversation has a flow in
