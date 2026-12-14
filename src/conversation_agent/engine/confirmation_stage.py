@@ -173,6 +173,23 @@ class ConfirmationStage:
     def compiled(self) -> CompiledAgent:
         return self._compiled
 
+    def with_pipeline(
+        self, pipeline: CapabilityPipeline, executor: Any
+    ) -> ConfirmationStage:
+        """Per-turn stage backed by dynamic bindings without mutating the shared stage."""
+        return ConfirmationStage(
+            agent=self._compiled,
+            pipeline=pipeline,
+            uows=self._uows,
+            executor=executor,
+            fence=self._fence,
+            faults=self._faults,
+            host=self._host,
+            skew_tolerance=self._tolerance,
+            max_reprompts=self._max_reprompts,
+            confidence_threshold=self._threshold,
+        )
+
     # ------------------------------------------------------------------ entry point
 
     async def run(self, cursor: TurnJournalCursor, inp: StageInput) -> StageResult:
@@ -481,7 +498,10 @@ class ConfirmationStage:
         """Tell the user what happened. A real side effect already occurred, so a failure to
         compose must degrade to a deterministic message, never to silence or a failed turn."""
         action = inp.pending
-        resolved = self._agent.resolve(action.capability)
+        try:
+            resolved = self._pipeline.resolve(action.capability)
+        except KeyError:
+            resolved = None
         template = resolved.capability.executed_template if resolved is not None else None
         if template and result.status == "success":  # no model: the words cannot contradict it
             said = render_executed(template, action.request.args, result.data, self._agent.timezone)

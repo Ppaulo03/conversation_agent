@@ -6,6 +6,7 @@ Both outputs are journaled by the TurnEngine, so replay never re-evaluates blind
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -91,7 +92,15 @@ def llm_name_for(capability_name: str) -> str:
 
 
 class CapabilityPipeline:
-    def __init__(self, compiled: CompiledAgent, policy: PolicyGate, runner: ToolRunner) -> None:
+    def __init__(
+        self,
+        compiled: CompiledAgent,
+        policy: PolicyGate,
+        runner: ToolRunner,
+        *,
+        dynamic: Mapping[str, ResolvedToolBinding] | None = None,
+        dynamic_internal: Mapping[str, ResolvedToolBinding] | None = None,
+    ) -> None:
         """Built from the COMPILED agent, so everything downstream (engine, confirmation stage,
         reconciliation) can prove it works on the same definition (one compiled root)."""
         self._compiled = compiled
@@ -99,11 +108,51 @@ class CapabilityPipeline:
         self._agent = agent
         self._policy = policy
         self._runner = runner
-        self._by_tool_name = {c.llm_name: c.name for c in agent.capabilities}
+        self._dynamic: dict[str, ResolvedToolBinding] = dict(dynamic or {})
+        self._dynamic_internal: dict[str, ResolvedToolBinding] = dict(dynamic_internal or {})
+        self._by_tool_name = {
+            **{c.llm_name: c.name for c in agent.capabilities},
+            **{b.capability.llm_name: b.capability.name for b in self._dynamic.values()},
+        }
 
     @property
     def compiled(self) -> CompiledAgent:
         return self._compiled
+
+    @property
+    def provider_names(self) -> frozenset[str]:
+        return self._runner.provider_names
+
+    @property
+    def static_capabilities(self) -> frozenset[str]:
+        return frozenset(c.name for c in self._agent.capabilities)
+
+    def with_dynamic(
+        self,
+        bindings: Mapping[str, ResolvedToolBinding],
+        *,
+        internal: Mapping[str, ResolvedToolBinding] | None = None,
+    ) -> CapabilityPipeline:
+        """Per-turn view adding dynamic bindings without mutating the shared pipeline."""
+        if not bindings and not internal:
+            return self
+        merged_dynamic = {**self._dynamic, **bindings}
+        merged_internal = {**self._dynamic_internal, **(internal or {})}
+        dynamic_gate = self._policy.with_extra_allowed(frozenset(bindings))
+        return CapabilityPipeline(
+            self._compiled,
+            dynamic_gate,
+            self._runner,
+            dynamic=merged_dynamic,
+            dynamic_internal=merged_internal,
+        )
+
+    def _resolve_optional(self, capability_name: str) -> ResolvedToolBinding | None:
+        return (
+            self._agent.resolve(capability_name)
+            or self._dynamic.get(capability_name)
+            or self._dynamic_internal.get(capability_name)
+        )
 
     def exposed_tools(self, ctx: PolicyContext | None = None) -> tuple[LLMToolDefinition, ...]:
         """Capability schemas (never API schemas) for what THIS tenant may actually use: a
@@ -116,6 +165,20 @@ class CapabilityPipeline:
             decision = self._policy.evaluate(cap.name, resolved, ctx)
             if decision.outcome == "deny":
                 continue
+            note = _PROTECTED_NOTE if decision.outcome == "require_confirmation" else ""
+            tools.append(
+                LLMToolDefinition(
+                    name=cap.llm_name,
+                    description=cap.description + note,
+                    input_schema=llm_input_schema(cap.input_model),
+                )
+            )
+        for name in sorted(self._dynamic):
+            resolved = self._dynamic[name]
+            decision = self._policy.evaluate(name, resolved, ctx)
+            if decision.outcome == "deny":
+                continue
+            cap = resolved.capability
             note = _PROTECTED_NOTE if decision.outcome == "require_confirmation" else ""
             tools.append(
                 LLMToolDefinition(
@@ -240,7 +303,7 @@ class CapabilityPipeline:
         return await self._runner.run_frozen(self.resolve(intent.capability), intent, context)
 
     def resolve(self, capability_name: str) -> ResolvedToolBinding:
-        resolved = self._agent.resolve(capability_name)
+        resolved = self._resolve_optional(capability_name)
         if resolved is None:
             raise KeyError(f"no binding for capability {capability_name!r}")
         return resolved
@@ -252,7 +315,7 @@ class CapabilityPipeline:
     def evaluate(
         self, capability_name: str, raw_args: dict[str, Any], ctx: PolicyContext | None = None
     ) -> Evaluation:
-        resolved = self._agent.resolve(capability_name)
+        resolved = self._resolve_optional(capability_name)
         decision = self._policy.evaluate(capability_name, resolved, ctx)
         if decision.outcome == "deny" or resolved is None:
             return Evaluation(capability=capability_name, decision=decision)
@@ -284,7 +347,7 @@ class CapabilityPipeline:
             )
         if evaluation.decision.outcome == "require_confirmation":
             return CapabilityOutcome(proposal=evaluation.request)
-        resolved = self._agent.resolve(evaluation.capability)
+        resolved = self._resolve_optional(evaluation.capability)
         assert resolved is not None  # allow implies resolvable
         return CapabilityOutcome(
             result=await self._runner.run(resolved, evaluation.request, context)

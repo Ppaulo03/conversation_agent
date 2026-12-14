@@ -63,6 +63,10 @@ class ToolRunner:
         self._providers = providers
         self._transforms = transforms
 
+    @property
+    def provider_names(self) -> frozenset[str]:
+        return frozenset(self._providers)
+
     def freeze(
         self, resolved: ResolvedToolBinding, request: CapabilityRequest
     ) -> ExecutionIntent | CapabilityResult:

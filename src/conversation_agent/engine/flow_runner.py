@@ -194,9 +194,20 @@ class _Slots(dict[str, Any]):
 
 
 class FlowRunner:
-    def __init__(self, agent: AgentDefinition) -> None:
+    def __init__(
+        self,
+        agent: AgentDefinition,
+        *,
+        extra_flows: tuple[FlowDefinition, ...] = (),
+    ) -> None:
         self._agent = agent
-        self._defs = {f.name: f for f in agent.flows}
+        self._defs = {f.name: f for f in (*agent.flows, *extra_flows)}
+
+    def with_flows(self, extra_flows: tuple[FlowDefinition, ...]) -> FlowRunner:
+        """Per-turn view adding dynamic flows without mutating the shared runner."""
+        if not extra_flows:
+            return self
+        return FlowRunner(self._agent, extra_flows=extra_flows)
 
     # ------------------------------------------------------------------ entry points
 
@@ -241,7 +252,9 @@ class FlowRunner:
         active = flows[-1] if flows else None
         if active is None:
             return FlowReply(reply, flows)
-        definition = self._defs[active.flow_name]
+        definition = self._defs.get(active.flow_name)
+        if definition is None:
+            return self._finish(list(flows), reply)
         if closed == "executed" and status not in (None, "success"):
             step = next((s for s in reversed(definition.steps) if isinstance(s, Propose)), None)
             if step is not None:
@@ -301,9 +314,10 @@ class FlowRunner:
         if flows:
             resumed = flows[-1].model_copy(update={"status": "active"})
             flows[-1] = resumed
-            definition = self._defs[resumed.flow_name]
-            line = definition.resume_reply.format(question=resumed.last_question)
-            reply = f"{reply}\n\n{line}" if reply else line
+            definition = self._defs.get(resumed.flow_name)
+            if definition is not None:
+                line = definition.resume_reply.format(question=resumed.last_question)
+                reply = f"{reply}\n\n{line}" if reply else line
         return FlowReply(reply, tuple(flows))
 
     # ------------------------------------------------------------------ one user message

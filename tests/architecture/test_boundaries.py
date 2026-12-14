@@ -84,7 +84,9 @@ def test_only_tool_runner_executes_tool_providers() -> None:
         if path.name == "tool_runner.py":
             assert "provider.execute(" in text
         else:
-            assert ".execute(" not in text.replace("self._pipeline.execute(", "")
+            assert ".execute(" not in text.replace("self._pipeline.execute(", "").replace(
+                "active_pipeline.execute(", ""
+            )
 
 
 @pytest.mark.parametrize("path", sorted(SRC.rglob("*.py")), ids=lambda p: str(p.relative_to(SRC)))
