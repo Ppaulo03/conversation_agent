@@ -28,6 +28,16 @@ class PolicyGate:
         self._tenant_allowlists = dict(tenant_allowlists or {})
         self._rules = tuple(DEFAULT_RULES if rules is None else rules)
 
+    def with_extra_allowed(self, extra: frozenset[str]) -> PolicyGate:
+        """Per-turn view allowing dynamic read capabilities while keeping tenant caps & rules."""
+        if not extra:
+            return self
+        return PolicyGate(
+            self._allowed | extra,
+            tenant_allowlists=self._tenant_allowlists or None,
+            rules=self._rules,
+        )
+
     def allowed_for(self, tenant_id: str) -> frozenset[str]:
         """The agent allowlist, narrowed (never widened) by a tenant-specific allowlist."""
         tenant = self._tenant_allowlists.get(tenant_id)

@@ -55,6 +55,7 @@ from conversation_agent.ports.capability_availability import CapabilityAvailabil
 from conversation_agent.ports.channel_lookup import MessageLookup
 from conversation_agent.ports.clock import Clock
 from conversation_agent.ports.contact_memory import ContactMemory
+from conversation_agent.ports.dynamic_catalog import DynamicToolCatalog
 from conversation_agent.ports.journal import TurnJournal
 from conversation_agent.ports.llm import LLMProvider
 from conversation_agent.ports.llm_budget import LLMCallGate
@@ -118,6 +119,7 @@ class Runtime:
         tool_metrics: ToolMetrics | None = None,
         contact_memory: ContactMemory | None = None,
         capability_availability: CapabilityAvailability | None = None,
+        dynamic_catalog: DynamicToolCatalog | None = None,
         **coordinator_options: Any,
     ) -> Runtime:
         """Everything a deployment needs, wired the way the reliability tests prove correct.
@@ -208,6 +210,7 @@ class Runtime:
                 selection_monitor=selection_monitor,
                 contact_memory=contact_memory if agent.memory is not None else None,
                 capability_availability=capability_availability,
+                dynamic_catalog=dynamic_catalog,
             )
             engine.attach_confirmation(
                 ConfirmationStage(

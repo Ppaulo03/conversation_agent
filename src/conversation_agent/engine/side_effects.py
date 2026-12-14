@@ -70,6 +70,9 @@ class DirectToolExecutor:
     def __init__(self, pipeline: CapabilityPipeline) -> None:
         self._pipeline = pipeline
 
+    def with_pipeline(self, pipeline: CapabilityPipeline) -> DirectToolExecutor:
+        return DirectToolExecutor(pipeline)
+
     async def run(self, cursor: TurnJournalCursor, step: ToolStep) -> CapabilityOutcome:
         async def execute() -> dict[str, Any]:
             outcome = await self._pipeline.execute(step.evaluation, step.context)
@@ -130,6 +133,18 @@ class LedgerToolExecutor:
         self._clock = clock
         self._owner = owner
         self._ttl = execution_ttl
+
+    def with_pipeline(self, pipeline: CapabilityPipeline) -> LedgerToolExecutor:
+        return LedgerToolExecutor(
+            pipeline=pipeline,
+            uows=self._uows,
+            ledger=self._ledger,
+            fence=self._fence,
+            faults=self._faults,
+            clock=self._clock,
+            owner=self._owner,
+            execution_ttl=self._ttl,
+        )
 
     async def run(self, cursor: TurnJournalCursor, step: ToolStep) -> CapabilityOutcome:
         invocation_id = step.context.invocation_id

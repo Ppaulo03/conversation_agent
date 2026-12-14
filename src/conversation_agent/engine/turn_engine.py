@@ -6,6 +6,7 @@ domain-independent: everything domain-specific lives in the AgentDefinition.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any, Literal
@@ -13,6 +14,7 @@ from typing import Any, Literal
 from conversation_agent.core.canonical import stable_hash
 from conversation_agent.core.compiler import CompiledAgent
 from conversation_agent.core.definitions.agent import AgentDefinition
+from conversation_agent.core.definitions.binding import ResolvedToolBinding
 from conversation_agent.core.errors import (
     LLMBudgetDeferredError,
     LLMNotConfiguredError,
@@ -46,6 +48,7 @@ from conversation_agent.core.models.media import (
 from conversation_agent.core.models.runtime import InboundRef, Ownership
 from conversation_agent.core.models.tooling import CapabilityRequest, ProposedAction, ToolContext
 from conversation_agent.core.observability import bind
+from conversation_agent.core.temporal_ptbr import fold
 from conversation_agent.core.tracing import span, trace_id_for
 from conversation_agent.engine.capability_pipeline import (
     CapabilityOutcome,
@@ -61,6 +64,7 @@ from conversation_agent.engine.contact_memory import (
     profile_to_payload,
     prompt_block,
 )
+from conversation_agent.engine.dynamic_catalog import bound_instructions, compile_dynamic_catalog
 from conversation_agent.engine.flow_runner import FlowRunner, FlowTurn
 from conversation_agent.engine.flow_understanding import matches_request
 from conversation_agent.engine.journal_steps import TurnJournalCursor
@@ -72,6 +76,7 @@ from conversation_agent.engine.tool_selection import SelectionMonitor, decide, r
 from conversation_agent.ports.capability_availability import CapabilityAvailability
 from conversation_agent.ports.clock import Clock
 from conversation_agent.ports.contact_memory import ContactMemory
+from conversation_agent.ports.dynamic_catalog import DynamicCatalogSnapshot, DynamicToolCatalog
 from conversation_agent.ports.journal import TurnJournal
 from conversation_agent.ports.llm import LLMProvider
 from conversation_agent.ports.llm_budget import LLMCallGate
@@ -79,6 +84,7 @@ from conversation_agent.ports.tool_selector import ToolSelector
 from conversation_agent.ports.transcriber import Transcriber
 
 MAX_STEPS_DEFAULT = 8
+_log = logging.getLogger("conversation_agent.turn_engine")
 
 
 class TurnEngine:
@@ -99,6 +105,7 @@ class TurnEngine:
         selection_monitor: SelectionMonitor | None = None,
         contact_memory: ContactMemory | None = None,
         capability_availability: CapabilityAvailability | None = None,
+        dynamic_catalog: DynamicToolCatalog | None = None,
     ) -> None:
         # The engine only runs what the compiler produced (INV-029), and every part of the graph
         # must come from THAT compiled agent (INV-030): no split-brain between definitions.
@@ -130,6 +137,7 @@ class TurnEngine:
         self._memory_tools: tuple[LLMToolDefinition, ...] = ()
         self._contact_memory = contact_memory
         self._availability = capability_availability
+        self._dynamic_catalog = dynamic_catalog
         if settings is not None and contact_memory is not None:
             self._memory = MemoryTools(contact_memory, settings.limits())
             self._memory_tools = memory_tools(settings.limits())
@@ -214,7 +222,45 @@ class TurnEngine:
             )
             memory_block = prompt_block(profile_from_payload(snapshot))
         unavailable = await self._unavailable_capabilities(cursor, identity)
-        catalog = self._pipeline.exposed_tools(  # only what this contact may actually call
+        dynamic_snapshot = await self._load_dynamic_catalog(cursor, identity)
+        static_bindings: dict[str, ResolvedToolBinding] = {
+            name: resolved
+            for name in self._agent.allowed_capabilities
+            if (resolved := self._agent.resolve(name)) is not None
+        }
+        static_flow_names = frozenset(f.name for f in self._agent.flows)
+        static_flow_triggers = frozenset(
+            fold(phrase) for flow in self._agent.flows for phrase in flow.triggers
+        )
+        compiled_dynamic = compile_dynamic_catalog(
+            dynamic_snapshot,
+            static_capabilities=self._pipeline.static_capabilities,
+            known_providers=self._pipeline.provider_names,
+            static_bindings=static_bindings,
+            static_flow_names=static_flow_names,
+            static_flow_triggers=static_flow_triggers,
+        )
+        has_dynamic_tools = bool(compiled_dynamic.exposed or compiled_dynamic.internal)
+        turn_pipeline = self._pipeline.with_dynamic(
+            compiled_dynamic.exposed, internal=compiled_dynamic.internal
+        )
+        with_pipeline = getattr(self._executor, "with_pipeline", None)
+        turn_executor: ToolStepExecutor = (
+            with_pipeline(turn_pipeline)
+            if has_dynamic_tools and callable(with_pipeline)
+            else self._executor
+        )
+        turn_confirmation = (
+            self._confirmation.with_pipeline(turn_pipeline, turn_executor)
+            if self._confirmation is not None and has_dynamic_tools
+            else self._confirmation
+        )
+        turn_flows = (
+            (self._flows or FlowRunner(self._agent)).with_flows(compiled_dynamic.flows)
+            if compiled_dynamic.flows
+            else self._flows
+        )
+        catalog = turn_pipeline.exposed_tools(  # only what this contact may actually call
             PolicyContext(
                 tenant_id=identity.tenant_id,
                 ownership=Ownership.BOT,
@@ -222,19 +268,20 @@ class TurnEngine:
                 unavailable=unavailable,
             )
         )
-        offered = {
-            c.name for c in self._agent.capabilities if c.llm_name in {t.name for t in catalog}
-        }
+        catalog_names = {t.name for t in catalog}
+        offered = {c.name for c in self._agent.capabilities if c.llm_name in catalog_names}
+        sections = [
+            section.text
+            for section in self._agent.persona_sections
+            if offered & set(section.requires_any)
+        ]
+        sections.extend(bound_instructions(dynamic_snapshot))
         system = build_system_prompt(
             self._agent.persona,
             reference_time,
             self._agent.timezone,
             memory_block,
-            sections=[
-                section.text
-                for section in self._agent.persona_sections
-                if offered & set(section.requires_any)
-            ],
+            sections=sections,
         )
 
         working: list[LLMMessage] = [
@@ -249,8 +296,8 @@ class TurnEngine:
         )
         # Asking for a person comes BEFORE an open confirmation: it is never read as an answer to
         # it, and the handoff invalidates the pending action (INV-060).
-        if pending is not None and self._confirmation is not None and not asks_for_a_person:
-            staged = await self._confirmation.run(
+        if pending is not None and turn_confirmation is not None and not asks_for_a_person:
+            staged = await turn_confirmation.run(
                 cursor,
                 StageInput(
                     identity=identity,
@@ -267,8 +314,8 @@ class TurnEngine:
             )
             if staged.reply is not None:  # handled by the confirmation protocol
                 stage_reply, stage_flows, stage_handoff = staged.reply, state.flows, False
-                if self._flows is not None and staged.closed is not None:
-                    followed = self._flows.after_action(
+                if turn_flows is not None and staged.closed is not None:
+                    followed = turn_flows.after_action(
                         state.flows, staged.closed, staged.status, staged.reply
                     )
                     stage_reply, stage_flows = followed.reply, followed.flows
@@ -303,6 +350,9 @@ class TurnEngine:
                 reference_time,
                 working,
                 unavailable,
+                pipeline=turn_pipeline,
+                executor=turn_executor,
+                flows=turn_flows,
             )
         except _StopAfterEffect:
             # A newer message asked to restart, but something irreversible already happened this
@@ -334,7 +384,14 @@ class TurnEngine:
         reference_time: datetime,
         working: list[LLMMessage],
         unavailable: frozenset[str],
+        *,
+        pipeline: CapabilityPipeline | None = None,
+        executor: ToolStepExecutor | None = None,
+        flows: FlowRunner | None = None,
     ) -> TurnOutcome:
+        active_pipeline = pipeline or self._pipeline
+        active_executor = executor or self._executor
+        active_flows = flows or self._flows
         proposals: dict[str, CapabilityRequest] = {}
         proposed: list[ProposedAction] = []
         policy_state = _PolicyTurnState(cancel)
@@ -352,7 +409,7 @@ class TurnEngine:
                 cursor, turn_id, state, user_text, human.reply, {}, (), 0, None, None,
                 flows=(), handoff=True,
             )  # fmt: skip
-        if self._flows is not None:
+        if active_flows is not None:
             flow_io = _EngineFlowIO(
                 self,
                 cursor,
@@ -367,8 +424,10 @@ class TurnEngine:
                 self._history_messages(state),
                 user_text,
                 catalog,
+                pipeline=active_pipeline,
+                executor=active_executor,
             )
-            flow_turn = await self._flows.handle(
+            flow_turn = await active_flows.handle(
                 FlowTurn(
                     text=user_text,
                     flows=state.flows,
@@ -468,6 +527,8 @@ class TurnEngine:
                     guard,
                     policy_state,
                     reference_time,
+                    pipeline=active_pipeline,
+                    executor=active_executor,
                 )
                 result_parts.append(part)
             working.append(LLMMessage(role="user", parts=tuple(result_parts)))
@@ -525,6 +586,33 @@ class TurnEngine:
             load,
         )
         return frozenset(payload["unavailable"])
+
+    async def _load_dynamic_catalog(
+        self, cursor: TurnJournalCursor, identity: ConversationIdentity
+    ) -> DynamicCatalogSnapshot:
+        """Read-only tools and instructions discovered per turn, journaled for replay."""
+        port = self._dynamic_catalog
+        if port is None:
+            return DynamicCatalogSnapshot()
+
+        async def load() -> dict[str, Any]:
+            try:
+                snap = await port.resolve(
+                    identity.tenant_id, identity.channel_id, identity.contact_id
+                )
+            except Exception as exc:  # fail-closed: empty catalog on error
+                _log.warning(
+                    "dynamic catalog failed (%s); hiding dynamic tools", type(exc).__name__
+                )
+                snap = DynamicCatalogSnapshot()
+            return snap.model_dump(mode="json")
+
+        payload = await cursor.step(
+            JournalStepType.DYNAMIC_CATALOG,
+            stable_hash(identity.tenant_id, identity.channel_id, identity.contact_id),
+            load,
+        )
+        return DynamicCatalogSnapshot.model_validate(payload)
 
     def boundary(self, guard: Callable[[], None] | None, state: _PolicyTurnState) -> None:
         """A safe step boundary (INV-012): a stale worker starts nothing; a restart request
@@ -714,8 +802,12 @@ class TurnEngine:
         guard: Callable[[], None] | None,
         policy_state: _PolicyTurnState,
         reference_time: datetime,
+        *,
+        pipeline: CapabilityPipeline | None = None,
+        executor: ToolStepExecutor | None = None,
     ) -> ToolResultPart:
         """One LLM tool call: the shared capability path, rendered back to the model."""
+        active_pipeline = pipeline or self._pipeline
         if self._memory is not None and tool_name in MEMORY_TOOL_NAMES:
             return await self._memory_step(
                 cursor, identity, turn_id, tool_call_id, tool_name, arguments, guard, policy_state
@@ -724,13 +816,15 @@ class TurnEngine:
             cursor,
             identity,
             turn_id,
-            self._pipeline.capability_name_for(tool_name),
+            active_pipeline.capability_name_for(tool_name),
             arguments,
             proposals,
             proposed,
             guard,
             policy_state,
             reference_time,
+            pipeline=active_pipeline,
+            executor=executor,
         )
         if outcome.proposal is not None:
             return ToolResultPart(
@@ -780,9 +874,14 @@ class TurnEngine:
         guard: Callable[[], None] | None,
         policy_state: _PolicyTurnState,
         reference_time: datetime,
+        *,
+        pipeline: CapabilityPipeline | None = None,
+        executor: ToolStepExecutor | None = None,
     ) -> CapabilityOutcome:
         """The ONE path to a capability, used by the agent loop and by Flows alike: policy
         decision, journal, side-effect protocol, proposal capture. A Flow gets no shortcut."""
+        active_pipeline = pipeline or self._pipeline
+        active_executor = executor or self._executor
         self.boundary(guard, policy_state)  # safe boundary: before PREPARE, never inside it
         # tool_call_id is ephemeral and deliberately excluded from every identity (§9.1).
         request_hash = stable_hash(capability, arguments)
@@ -807,7 +906,7 @@ class TurnEngine:
                 media=policy_state.media,
                 unavailable=policy_state.unavailable,
             )
-            return self._pipeline.evaluate(capability, arguments, ctx).model_dump(mode="json")
+            return active_pipeline.evaluate(capability, arguments, ctx).model_dump(mode="json")
 
         evaluation = Evaluation.model_validate(
             await cursor.step(JournalStepType.POLICY_DECISION, request_hash, decide)
@@ -820,7 +919,7 @@ class TurnEngine:
         context = self._tool_context(identity, turn_id, logical_step_id, evaluation)
         if evaluation.decision.outcome == "allow" and evaluation.request is not None:
             # A real external operation: the configured executor owns the side-effect protocol.
-            outcome = await self._executor.run(
+            outcome = await active_executor.run(
                 cursor,
                 ToolStep(
                     identity=identity,
@@ -835,7 +934,7 @@ class TurnEngine:
         else:  # denied / invalid / proposal: no external operation, nothing to ledger
 
             async def immediate() -> dict[str, Any]:
-                return (await self._pipeline.execute(evaluation, context)).model_dump(mode="json")
+                return (await active_pipeline.execute(evaluation, context)).model_dump(mode="json")
 
             outcome = CapabilityOutcome.model_validate(
                 await cursor.step(
@@ -846,15 +945,17 @@ class TurnEngine:
                 )
             )
         executed = evaluation.decision.outcome == "allow" and evaluation.request is not None
-        if executed and self._pipeline.resolve(capability).effective_risk != "read":
+        if executed and active_pipeline.resolve(capability).effective_risk != "read":
             policy_state.effects += 1  # from here a restart can no longer abandon the turn
         if outcome.proposal is not None:
             proposals[outcome.proposal.capability] = outcome.proposal
             proposed.append(
                 ProposedAction(
                     request=outcome.proposal,
-                    tool_name=self._pipeline.resolve(outcome.proposal.capability).tool.name,
-                    notes=await self._review_notes(cursor, turn_id, outcome.proposal, context),
+                    tool_name=active_pipeline.resolve(outcome.proposal.capability).tool.name,
+                    notes=await self._review_notes(
+                        cursor, turn_id, outcome.proposal, context, pipeline=active_pipeline
+                    ),
                 )
             )
         return outcome
@@ -865,14 +966,17 @@ class TurnEngine:
         turn_id: str,
         proposal: CapabilityRequest,
         context: ToolContext,
+        *,
+        pipeline: CapabilityPipeline | None = None,
     ) -> tuple[str, ...]:
         """The proposal's confirmation review (a read run by the runtime, journaled so a replay
         shows the same notes); no review declared -> no journal step."""
-        if self._pipeline.resolve(proposal.capability).capability.confirmation_review is None:
+        active_pipeline = pipeline or self._pipeline
+        if active_pipeline.resolve(proposal.capability).capability.confirmation_review is None:
             return ()
 
         async def review() -> dict[str, Any]:
-            return {"notes": await self._pipeline.confirmation_notes(proposal, context)}
+            return {"notes": await active_pipeline.confirmation_notes(proposal, context)}
 
         payload = await cursor.step(
             JournalStepType.TOOL_RESULT,
@@ -925,11 +1029,16 @@ class _EngineFlowIO:
         history: list[LLMMessage],
         user_text: str,
         catalog: tuple[LLMToolDefinition, ...],
+        *,
+        pipeline: CapabilityPipeline | None = None,
+        executor: ToolStepExecutor | None = None,
     ) -> None:
         self._engine = engine
         self._args = (cursor, identity, turn_id)
         self._rest = (proposals, proposed, guard, policy_state, reference_time)
         self._model = (system, history, user_text, catalog)
+        self._pipeline = pipeline or engine.pipeline
+        self._executor = executor
 
     async def extract(
         self, system: str, message: str, schema: LLMStructuredOutput
@@ -960,7 +1069,7 @@ class _EngineFlowIO:
         allowed = {
             tool.name
             for tool in catalog
-            if engine.pipeline.capability_name_for(tool.name) in capabilities
+            if self._pipeline.capability_name_for(tool.name) in capabilities
         }
         tools = tuple(t for t in catalog if t.name in allowed)
         working = [*history, LLMMessage.text("user", user_text)]
@@ -1003,6 +1112,8 @@ class _EngineFlowIO:
                         guard,
                         policy_state,
                         reference_time,
+                        pipeline=self._pipeline,
+                        executor=self._executor,
                     )
                 )
             working.append(LLMMessage(role="user", parts=tuple(parts)))
@@ -1013,7 +1124,7 @@ class _EngineFlowIO:
         proposals, proposed, guard, policy_state, reference_time = self._rest
         return await self._engine.run_capability(
             cursor, identity, turn_id, capability, args, proposals, proposed, guard,
-            policy_state, reference_time,
+            policy_state, reference_time, pipeline=self._pipeline, executor=self._executor,
         )  # fmt: skip
 
 
