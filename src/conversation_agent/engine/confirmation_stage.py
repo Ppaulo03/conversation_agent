@@ -173,9 +173,7 @@ class ConfirmationStage:
     def compiled(self) -> CompiledAgent:
         return self._compiled
 
-    def with_pipeline(
-        self, pipeline: CapabilityPipeline, executor: Any
-    ) -> ConfirmationStage:
+    def with_pipeline(self, pipeline: CapabilityPipeline, executor: Any) -> ConfirmationStage:
         """Per-turn stage backed by dynamic bindings without mutating the shared stage."""
         return ConfirmationStage(
             agent=self._compiled,

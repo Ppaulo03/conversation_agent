@@ -129,9 +129,7 @@ def _compile_read(
         return None
     try:
         spec = _spec_from_schema(entry.input_schema)
-        input_model = build_model(
-            f"Dyn_{entry.capability.replace('.', '_')}_In", spec, strict=True
-        )
+        input_model = build_model(f"Dyn_{entry.capability.replace('.', '_')}_In", spec, strict=True)
         cap = CapabilityDefinition(
             name=entry.capability,
             description=description,
@@ -145,9 +143,7 @@ def _compile_read(
         log.warning("dynamic tool %r skipped: %s", entry.capability, exc)
         return None
     if cap.llm_name in seen_llm_names:
-        log.warning(
-            "dynamic tool %r skipped: llm_name %r collides", entry.capability, cap.llm_name
-        )
+        log.warning("dynamic tool %r skipped: llm_name %r collides", entry.capability, cap.llm_name)
         return None
     tool = ToolDefinition(
         name=entry.tool_name,
@@ -187,9 +183,7 @@ def _compile_write(
         return None
     try:
         spec = _spec_from_schema(entry.input_schema)
-        input_model = build_model(
-            f"Dyn_{entry.capability.replace('.', '_')}_In", spec, strict=True
-        )
+        input_model = build_model(f"Dyn_{entry.capability.replace('.', '_')}_In", spec, strict=True)
         summary_fields = placeholders(summary_template)
         exec_fields = (
             placeholders(entry.executed_template) if entry.executed_template is not None else set()

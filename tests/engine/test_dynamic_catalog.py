@@ -42,7 +42,9 @@ class FakeProvider:
 
 
 class Port:
-    def __init__(self, snapshot: DynamicCatalogSnapshot | None = None, *, fail: bool = False) -> None:
+    def __init__(
+        self, snapshot: DynamicCatalogSnapshot | None = None, *, fail: bool = False
+    ) -> None:
         self.snapshot = snapshot or DynamicCatalogSnapshot()
         self.fail = fail
         self.asked: list[tuple[str, str, str]] = []
@@ -183,10 +185,7 @@ async def test_dynamic_tool_validates_arguments_against_json_schema() -> None:
     )
     assert provider.calls == []
     tool_msgs = [
-        p
-        for m in llm.requests[1].messages
-        for p in m.parts
-        if isinstance(p, ToolResultPart)
+        p for m in llm.requests[1].messages for p in m.parts if isinstance(p, ToolResultPart)
     ]
     assert len(tool_msgs) == 1
     assert "validation_error" in tool_msgs[0].content
@@ -365,9 +364,7 @@ async def test_dynamic_write_runs_internal_confirmation_review_and_hides_it_from
         executed_template="Pronto, plano atualizado.",
         confirmation_review="spotter.review_plan",
     )
-    port = Port(
-        DynamicCatalogSnapshot(writes=(write_with_review,), internal_reads=(review_read,))
-    )
+    port = Port(DynamicCatalogSnapshot(writes=(write_with_review,), internal_reads=(review_read,)))
     # First attempt tries to call the hidden internal review directly (must be denied), then proposes.
     llm = FakeLLM(
         [
@@ -382,10 +379,7 @@ async def test_dynamic_write_runs_internal_confirmation_review_and_hides_it_from
     assert {t.name for t in llm.requests[0].tools} == {"static__ping", "spotter__set_plan"}
     # First tool call (spotter__review_plan) was denied by PolicyGate, only internal review ran on propose.
     tool_msgs = [
-        p
-        for m in llm.requests[1].messages
-        for p in m.parts
-        if isinstance(p, ToolResultPart)
+        p for m in llm.requests[1].messages for p in m.parts if isinstance(p, ToolResultPart)
     ]
     assert "policy_denied" in tool_msgs[0].content
     assert provider.calls == [("spotter_review_plan", {"plan": "A"})]
@@ -401,7 +395,11 @@ async def test_dynamic_write_fail_closed_rejections() -> None:
             tool_name="spotter_no_tpl",
             provider="rpc",
             description="Sem template.",
-            input_schema={"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]},
+            input_schema={
+                "type": "object",
+                "properties": {"a": {"type": "string"}},
+                "required": ["a"],
+            },
             summary_template="   ",
         ),
         DynamicWriteTool(  # optional top-level input
@@ -409,7 +407,11 @@ async def test_dynamic_write_fail_closed_rejections() -> None:
             tool_name="spotter_opt_arg",
             provider="rpc",
             description="Campo opcional.",
-            input_schema={"type": "object", "properties": {"a": {"type": "string"}}, "required": []},
+            input_schema={
+                "type": "object",
+                "properties": {"a": {"type": "string"}},
+                "required": [],
+            },
             summary_template="Fazer {a}",
         ),
         DynamicWriteTool(  # placeholder does not cover all inputs
@@ -429,7 +431,11 @@ async def test_dynamic_write_fail_closed_rejections() -> None:
             tool_name="spotter_bad_review",
             provider="rpc",
             description="Review ausente.",
-            input_schema={"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]},
+            input_schema={
+                "type": "object",
+                "properties": {"a": {"type": "string"}},
+                "required": ["a"],
+            },
             summary_template="Fazer {a}",
             confirmation_review="spotter.missing_review",
         ),
@@ -438,7 +444,11 @@ async def test_dynamic_write_fail_closed_rejections() -> None:
             tool_name="spotter_bad_exec_tpl",
             provider="rpc",
             description="Executed template inválido.",
-            input_schema={"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]},
+            input_schema={
+                "type": "object",
+                "properties": {"a": {"type": "string"}},
+                "required": ["a"],
+            },
             summary_template="Fazer {a}",
             executed_template="Feito {desconhecido}",
         ),
