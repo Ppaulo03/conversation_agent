@@ -5,6 +5,7 @@ What changed for an application that embeds the framework. Internal detail lives
 
 ## Unreleased
 
+## 0.15.1 - 2026-12-17
 ### Fixed
 
 - **Migrator boot race** (conversation_agent#31): `Migrator.apply()` created `schema_migrations` before taking its
