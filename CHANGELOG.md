@@ -9,6 +9,10 @@ What changed for an application that embeds the framework. Internal detail lives
 
 - **Migrator boot race** (conversation_agent#31): `Migrator.apply()` created `schema_migrations` before taking its
   advisory lock, so two instances booting on an empty database could collide. The metadata is now created under the lock.
+- **Choice slots with the same options** (conversation_agent#43): in a flow with two `enum` slots that accept the same
+  options (say a day and a destination day), one answer filled all of them and a later answer overwrote a filled one.
+  Now only the slot being asked takes the answer; with nothing being asked, an ambiguous answer fills none. Slots with
+  different options are unchanged.
 
 ## 0.14.0 - 2026-12-10
 
