@@ -122,10 +122,17 @@ def extract_slots(
     for definition in flow.slots:
         by_type.setdefault(definition.type, []).append(definition)
 
+    matched: dict[str, str] = {}
     for enum_slot in by_type.get("enum", []):
         value = _enum_value(enum_slot, folded)
         if value is not None:
-            found[enum_slot.name] = value
+            matched[enum_slot.name] = value
+    for name, value in matched.items():
+        sharing = [other for other, v in matched.items() if v == value]
+        # Several choice slots that take the same answer (a day and a destination day): the one
+        # word belongs to the slot being asked, and to none when nothing is being asked.
+        if len(sharing) == 1 or name == awaiting:
+            found[name] = value
 
     for kind, parse in (("date", _date_value), ("time", _time_value)):
         slots = by_type.get(kind, [])
