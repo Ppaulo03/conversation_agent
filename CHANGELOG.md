@@ -5,6 +5,11 @@ What changed for an application that embeds the framework. Internal detail lives
 
 ## Unreleased
 
+### Fixed
+
+- **Migrator boot race** (conversation_agent#31): `Migrator.apply()` created `schema_migrations` before taking its
+  advisory lock, so two instances booting on an empty database could collide. The metadata is now created under the lock.
+
 ## 0.14.0 - 2026-12-10
 
 ### Added
