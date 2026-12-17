@@ -98,9 +98,9 @@ class Migrator:
         """Applies pending migrations in order and returns their versions (with `dry_run`, the
         versions that WOULD be applied). Refuses drift and a database that is ahead."""
         async with self._pool.acquire() as conn:
-            await self._bootstrap(conn)
             await conn.execute("SELECT pg_advisory_lock(hashtext($1))", _LOCK)
-            try:
+            try:  # the metadata is created under the lock too: two empty-database boots would race
+                await self._bootstrap(conn)
                 return await self._apply(conn, dry_run)
             finally:
                 await conn.execute("SELECT pg_advisory_unlock(hashtext($1))", _LOCK)

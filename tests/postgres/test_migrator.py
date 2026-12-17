@@ -119,6 +119,30 @@ async def test_two_migrators_booting_together_apply_each_migration_once(spare) -
     )
 
 
+async def test_metadata_is_created_only_while_holding_the_lock(spare) -> None:  # type: ignore[no-untyped-def]
+    db, _ = spare
+    from conversation_agent.adapters.postgres import migrator as module
+
+    holder = await db.pool.acquire()
+    await holder.execute("SELECT pg_advisory_lock(hashtext($1))", module._LOCK)
+    task = asyncio.create_task(Migrator(db.pool).apply())
+    try:
+        for _ in range(100):  # wait until the migrator is queued behind the lock
+            waiting = await db.pool.fetchval(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+            )
+            if waiting:
+                break
+            await asyncio.sleep(0.05)
+        assert waiting == 1
+        assert await db.pool.fetchval("SELECT to_regclass('schema_migrations')") is None
+    finally:
+        await holder.execute("SELECT pg_advisory_unlock(hashtext($1))", module._LOCK)
+        await db.pool.release(holder)
+    assert await task  # once the lock is free it applies everything, metadata included
+    assert await db.pool.fetchval("SELECT to_regclass('schema_migrations')") is not None
+
+
 async def test_a_failing_migration_leaves_no_trace_and_nothing_after_it_runs(
     spare, monkeypatch
 ) -> None:  # type: ignore[no-untyped-def]
